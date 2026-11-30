@@ -17,8 +17,8 @@ services:
     environment:
       <<: *rabbit-env
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "${RABBITMQ_AMQP_PORT:-5673}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15673}:15672"
     volumes:
       - rabbit1-data:/var/lib/rabbitmq
     networks: [rabbit-net]
