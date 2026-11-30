@@ -7,6 +7,7 @@ x-zookeeper-env: &zookeeper-env
   ZOOKEEPER_INIT_LIMIT: 5
   ZOOKEEPER_SYNC_LIMIT: 2
   ZOOKEEPER_SERVERS: "zookeeper1:2888:3888;zookeeper2:2888:3888;zookeeper3:2888:3888"
+  KAFKA_HEAP_OPTS: "-Xms128m -Xmx256m"
 
 x-kafka-env: &kafka-env
   KAFKA_ZOOKEEPER_CONNECT: "zookeeper1:2181,zookeeper2:2181,zookeeper3:2181"
@@ -18,6 +19,7 @@ x-kafka-env: &kafka-env
   KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
   KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
   KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  KAFKA_HEAP_OPTS: "-Xms256m -Xmx384m"
 
 services:
   zookeeper1:
