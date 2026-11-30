@@ -31,6 +31,22 @@ spring:
     publisher-returns: true
     template:
       mandatory: true
+  kafka:
+    bootstrap-servers: "${KAFKA_BOOTSTRAP_SERVERS:172.31.42.73:9092}"
+    consumer:
+      group-id: "${KAFKA_CONSUMER_GROUP:cloud-backend}"
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+    listener:
+      ack-mode: record
+      concurrency: "${KAFKA_LISTENER_CONCURRENCY:3}"
 
 rabbitmq:
   management:
@@ -39,3 +55,10 @@ rabbitmq:
     password: "${RABBITMQ_MANAGEMENT_PASSWORD}"
   demo:
     enabled: "${RABBITMQ_DEMO_ENABLED:true}"
+
+app:
+  kafka:
+    events-topic: "${KAFKA_EVENTS_TOPIC:cloud.events.v1}"
+    notifications-topic: "${KAFKA_NOTIFICATIONS_TOPIC:cloud.notifications.v1}"
+    partitions: "${KAFKA_PARTITIONS:3}"
+    replication-factor: "${KAFKA_REPLICATION_FACTOR:1}"
