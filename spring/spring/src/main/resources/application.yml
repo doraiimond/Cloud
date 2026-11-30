@@ -31,3 +31,11 @@ spring:
     publisher-returns: true
     template:
       mandatory: true
+
+rabbitmq:
+  management:
+    url: "${RABBITMQ_MANAGEMENT_URL:http://172.31.42.73:15673}"
+    username: "${RABBITMQ_MANAGEMENT_USERNAME:usuario1}"
+    password: "${RABBITMQ_MANAGEMENT_PASSWORD}"
+  demo:
+    enabled: "${RABBITMQ_DEMO_ENABLED:true}"
