@@ -44,6 +44,12 @@ spring:
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       acks: all
       retries: 3
+      properties:
+        enable.idempotence: true
+        request.timeout.ms: 10000
+        delivery.timeout.ms: 30000
+        linger.ms: 5
+        compression.type: lz4
     listener:
       ack-mode: record
       concurrency: "${KAFKA_LISTENER_CONCURRENCY:3}"
