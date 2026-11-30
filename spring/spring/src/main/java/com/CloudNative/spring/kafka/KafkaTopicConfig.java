@@ -20,6 +20,7 @@ public class KafkaTopicConfig {
             KafkaTopics topics,
             @Value("${app.kafka.partitions:3}") int partitions,
             @Value("${app.kafka.replication-factor:3}") short replicationFactor,
+            @Value("${app.kafka.min-insync-replicas:2}") int minInsyncReplicas,
             @Value("${app.kafka.events-retention-ms:604800000}") long retentionMs,
             @Value("${app.kafka.events-cleanup-policy:delete}") String cleanupPolicy) {
         return TopicBuilder.name(topics.events())
@@ -27,6 +28,7 @@ public class KafkaTopicConfig {
                 .replicas(replicationFactor)
                 .config(TopicConfig.RETENTION_MS_CONFIG, String.valueOf(retentionMs))
                 .config(TopicConfig.CLEANUP_POLICY_CONFIG, cleanupPolicy)
+                .config(TopicConfig.MIN_IN_SYNC_REPLICAS_CONFIG, String.valueOf(minInsyncReplicas))
                 .build();
     }
 
@@ -36,6 +38,7 @@ public class KafkaTopicConfig {
             KafkaTopics topics,
             @Value("${app.kafka.partitions:3}") int partitions,
             @Value("${app.kafka.replication-factor:3}") short replicationFactor,
+            @Value("${app.kafka.min-insync-replicas:2}") int minInsyncReplicas,
             @Value("${app.kafka.notifications-retention-ms:86400000}") long retentionMs,
             @Value("${app.kafka.notifications-cleanup-policy:delete}") String cleanupPolicy) {
         return TopicBuilder.name(topics.notifications())
@@ -43,6 +46,7 @@ public class KafkaTopicConfig {
                 .replicas(replicationFactor)
                 .config(TopicConfig.RETENTION_MS_CONFIG, String.valueOf(retentionMs))
                 .config(TopicConfig.CLEANUP_POLICY_CONFIG, cleanupPolicy)
+                .config(TopicConfig.MIN_IN_SYNC_REPLICAS_CONFIG, String.valueOf(minInsyncReplicas))
                 .build();
     }
 

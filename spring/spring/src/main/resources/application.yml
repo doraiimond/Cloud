@@ -73,6 +73,7 @@ app:
     notifications-topic: "${KAFKA_NOTIFICATIONS_TOPIC:cloud.notifications.v1}"
     partitions: "${KAFKA_PARTITIONS:3}"
     replication-factor: "${KAFKA_REPLICATION_FACTOR:3}"
+    min-insync-replicas: "${KAFKA_MIN_INSYNC_REPLICAS:2}"
     # events: historial del sistema, se conserva 7 dias
     events-retention-ms: "${KAFKA_EVENTS_RETENTION_MS:604800000}"
     events-cleanup-policy: "${KAFKA_EVENTS_CLEANUP_POLICY:delete}"
