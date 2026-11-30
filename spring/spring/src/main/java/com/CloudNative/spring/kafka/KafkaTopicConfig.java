@@ -16,7 +16,7 @@ public class KafkaTopicConfig {
     NewTopic eventsTopic(
             KafkaTopics topics,
             @Value("${app.kafka.partitions:3}") int partitions,
-            @Value("${app.kafka.replication-factor:1}") short replicationFactor) {
+            @Value("${app.kafka.replication-factor:3}") short replicationFactor) {
         return new NewTopic(topics.events(), partitions, replicationFactor);
     }
 
@@ -24,7 +24,7 @@ public class KafkaTopicConfig {
     NewTopic notificationsTopic(
             KafkaTopics topics,
             @Value("${app.kafka.partitions:3}") int partitions,
-            @Value("${app.kafka.replication-factor:1}") short replicationFactor) {
+            @Value("${app.kafka.replication-factor:3}") short replicationFactor) {
         return new NewTopic(topics.notifications(), partitions, replicationFactor);
     }
 
