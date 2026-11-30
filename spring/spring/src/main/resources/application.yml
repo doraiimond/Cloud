@@ -32,7 +32,7 @@ spring:
     template:
       mandatory: true
   kafka:
-    bootstrap-servers: "${KAFKA_BOOTSTRAP_SERVERS:172.31.42.73:9092}"
+    bootstrap-servers: "${KAFKA_BOOTSTRAP_SERVERS:172.31.42.73:9092,172.31.42.73:9093,172.31.42.73:9094}"
     consumer:
       group-id: "${KAFKA_CONSUMER_GROUP:cloud-backend}"
       auto-offset-reset: earliest
