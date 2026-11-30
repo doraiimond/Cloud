@@ -48,3 +48,26 @@ Zookeeper (2181, 2888, 3888) no se publica: solo se usa dentro de la red `kafka-
 - La pila completa (3 Zookeeper, 3 brokers, Kafka UI y 3 nodos RabbitMQ) necesita al menos 8 GB de RAM.
 - En el Security Group, abrir 9092-9094, 5673 y 15673 solo desde el Security Group del backend. No exponer Kafka UI a Internet.
 - Si hay un RabbitMQ instalado sin Docker usando el puerto 5673, detenerlo antes de levantar el compose.
+
+## Verificación
+
+```bash
+# Estado de los contenedores (todos deben quedar "healthy")
+docker compose ps
+
+# Zookeeper: debe haber un LEADER y dos FOLLOWER
+docker logs zookeeper1 2>&1 | grep -iE "leading|following"
+docker logs zookeeper2 2>&1 | grep -iE "leading|following"
+docker logs zookeeper3 2>&1 | grep -iE "leading|following"
+
+# Brokers registrados en Zookeeper: debe responder [1, 2, 3]
+docker exec kafka1 zookeeper-shell zookeeper1:2181 ls /brokers/ids
+
+# Tópicos (los crea el backend al arrancar)
+docker exec kafka1 kafka-topics --bootstrap-server kafka1:29092 --describe
+
+# RabbitMQ: deben aparecer rabbit1, rabbit2 y rabbit3 en Running Nodes
+docker exec rabbit1 rabbitmqctl cluster_status
+```
+
+Paneles: Kafka UI en `http://IP:8081` y RabbitMQ en `http://IP:15673`.
