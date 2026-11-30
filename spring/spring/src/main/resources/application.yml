@@ -73,3 +73,9 @@ app:
     notifications-topic: "${KAFKA_NOTIFICATIONS_TOPIC:cloud.notifications.v1}"
     partitions: "${KAFKA_PARTITIONS:3}"
     replication-factor: "${KAFKA_REPLICATION_FACTOR:3}"
+    # events: historial del sistema, se conserva 7 dias
+    events-retention-ms: "${KAFKA_EVENTS_RETENTION_MS:604800000}"
+    events-cleanup-policy: "${KAFKA_EVENTS_CLEANUP_POLICY:delete}"
+    # notifications: avisos transitorios, se conservan 1 dia
+    notifications-retention-ms: "${KAFKA_NOTIFICATIONS_RETENTION_MS:86400000}"
+    notifications-cleanup-policy: "${KAFKA_NOTIFICATIONS_CLEANUP_POLICY:delete}"
