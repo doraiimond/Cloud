@@ -19,6 +19,12 @@ services:
     ports:
       - "${RABBITMQ_AMQP_PORT:-5673}:5672"
       - "${RABBITMQ_MGMT_PORT:-15673}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
     volumes:
       - rabbit1-data:/var/lib/rabbitmq
     networks: [rabbit-net]
@@ -35,7 +41,9 @@ services:
       until rabbitmq-diagnostics -q ping; do sleep 2; done;
       rabbitmqctl stop_app; rabbitmqctl reset;
       rabbitmqctl join_cluster rabbit@rabbit1; rabbitmqctl start_app; wait"
-    depends_on: [rabbit1]
+    depends_on:
+      rabbit1:
+        condition: service_healthy
     volumes:
       - rabbit2-data:/var/lib/rabbitmq
     networks: [rabbit-net]
@@ -52,7 +60,9 @@ services:
       until rabbitmq-diagnostics -q ping; do sleep 2; done;
       rabbitmqctl stop_app; rabbitmqctl reset;
       rabbitmqctl join_cluster rabbit@rabbit1; rabbitmqctl start_app; wait"
-    depends_on: [rabbit1]
+    depends_on:
+      rabbit1:
+        condition: service_healthy
     volumes:
       - rabbit3-data:/var/lib/rabbitmq
     networks: [rabbit-net]
