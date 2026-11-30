@@ -17,3 +17,21 @@ Los crea el backend al arrancar (`KafkaTopicConfig`). Los valores se cambian en 
 - **cleanup.policy delete:** los mensajes se borran por antigüedad. `compact` se usaría si importara solo el último valor por clave.
 
 El sufijo `v1` indica la versión del formato del mensaje.
+
+## Consumer groups
+
+| Grupo | Tópico | Hilos |
+|---|---|---|
+| `cloud-events-consumer` | `cloud.events.v1` | 3 |
+| `cloud-notifications-consumer` | `cloud.notifications.v1` | 3 |
+
+- Cada grupo lleva su propio marcador (offset) por partición.
+- Con **dos copias del backend** en el mismo grupo, Kafka reparte las particiones entre ellas.
+- Un grupo **nuevo** que lea el mismo tópico recibe todos los mensajes desde el principio (`auto-offset-reset: earliest`).
+
+## Entrega de mensajes
+
+- **Productor:** `acks: all`, `enable.idempotence: true` y 3 reintentos. La clave del mensaje es el `eventId`, así que los mensajes del mismo evento mantienen su orden dentro de una partición.
+- **Consumidor:** `enable-auto-commit: false` y `ack-mode: record`. El offset se guarda después de procesar cada mensaje; si el backend se cae, el mensaje pendiente se vuelve a leer.
+
+Los parámetros de conexión están en `spring/spring/src/main/resources/application.yml`, sección `spring.kafka`.
