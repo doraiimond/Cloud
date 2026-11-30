@@ -1,0 +1,20 @@
+# Secretos: nunca subir credenciales
+.env
+*.pem
+*.key
+application-local.yml
+
+# Compilados y dependencias
+target/
+node_modules/
+dist/
+
+# Logs
+logs/
+*.log
+
+# IDEs y sistema
+.idea/
+.vscode/
+*.iml
+.DS_Store
