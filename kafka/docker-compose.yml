@@ -8,6 +8,12 @@ x-zookeeper-env: &zookeeper-env
   ZOOKEEPER_SYNC_LIMIT: 2
   ZOOKEEPER_SERVERS: "zookeeper1:2888:3888;zookeeper2:2888:3888;zookeeper3:2888:3888"
 
+x-kafka-env: &kafka-env
+  KAFKA_ZOOKEEPER_CONNECT: "zookeeper1:2181,zookeeper2:2181,zookeeper3:2181"
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT"
+  KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
 services:
   zookeeper1:
     image: confluentinc/cp-zookeeper:${CONFLUENT_VERSION:-7.5.3}
@@ -48,6 +54,23 @@ services:
       - zk3-log:/var/lib/zookeeper/log
     networks: [kafka-net]
 
+  kafka1:
+    image: confluentinc/cp-kafka:${CONFLUENT_VERSION:-7.5.3}
+    container_name: kafka1
+    hostname: kafka1
+    restart: unless-stopped
+    depends_on: [zookeeper1, zookeeper2, zookeeper3]
+    ports:
+      - "9092:9092"
+    environment:
+      <<: *kafka-env
+      KAFKA_BROKER_ID: 1
+      KAFKA_LISTENERS: "INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka1:29092,EXTERNAL://${KAFKA_ADVERTISED_HOST:-localhost}:9092"
+    volumes:
+      - kafka1-data:/var/lib/kafka/data
+    networks: [kafka-net]
+
 volumes:
   zk1-data:
   zk1-log:
@@ -55,6 +78,7 @@ volumes:
   zk2-log:
   zk3-data:
   zk3-log:
+  kafka1-data:
 
 networks:
   kafka-net:
