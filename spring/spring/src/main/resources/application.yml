@@ -61,4 +61,4 @@ app:
     events-topic: "${KAFKA_EVENTS_TOPIC:cloud.events.v1}"
     notifications-topic: "${KAFKA_NOTIFICATIONS_TOPIC:cloud.notifications.v1}"
     partitions: "${KAFKA_PARTITIONS:3}"
-    replication-factor: "${KAFKA_REPLICATION_FACTOR:1}"
+    replication-factor: "${KAFKA_REPLICATION_FACTOR:3}"
