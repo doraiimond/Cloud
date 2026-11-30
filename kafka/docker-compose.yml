@@ -71,6 +71,40 @@ services:
       - kafka1-data:/var/lib/kafka/data
     networks: [kafka-net]
 
+  kafka2:
+    image: confluentinc/cp-kafka:${CONFLUENT_VERSION:-7.5.3}
+    container_name: kafka2
+    hostname: kafka2
+    restart: unless-stopped
+    depends_on: [zookeeper1, zookeeper2, zookeeper3]
+    ports:
+      - "9093:9093"
+    environment:
+      <<: *kafka-env
+      KAFKA_BROKER_ID: 2
+      KAFKA_LISTENERS: "INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9093"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka2:29092,EXTERNAL://${KAFKA_ADVERTISED_HOST:-localhost}:9093"
+    volumes:
+      - kafka2-data:/var/lib/kafka/data
+    networks: [kafka-net]
+
+  kafka3:
+    image: confluentinc/cp-kafka:${CONFLUENT_VERSION:-7.5.3}
+    container_name: kafka3
+    hostname: kafka3
+    restart: unless-stopped
+    depends_on: [zookeeper1, zookeeper2, zookeeper3]
+    ports:
+      - "9094:9094"
+    environment:
+      <<: *kafka-env
+      KAFKA_BROKER_ID: 3
+      KAFKA_LISTENERS: "INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9094"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka3:29092,EXTERNAL://${KAFKA_ADVERTISED_HOST:-localhost}:9094"
+    volumes:
+      - kafka3-data:/var/lib/kafka/data
+    networks: [kafka-net]
+
 volumes:
   zk1-data:
   zk1-log:
@@ -79,6 +113,8 @@ volumes:
   zk3-data:
   zk3-log:
   kafka1-data:
+  kafka2-data:
+  kafka3-data:
 
 networks:
   kafka-net:
