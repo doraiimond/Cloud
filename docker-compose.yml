@@ -1,0 +1,8 @@
+# Levanta toda la mensajería del proyecto:
+#   - kafka/     : 3 nodos Zookeeper + 3 brokers Kafka + Kafka UI
+#   - rabbitmq/  : clúster RabbitMQ de 3 nodos
+# Requiere Docker Compose 2.20 o superior. Cada carpeta usa su propio .env (ver .env.example).
+# Si tu version de Compose no soporta "include", ejecutar "docker compose up -d" dentro de cada carpeta.
+include:
+  - path: kafka/docker-compose.yml
+  - path: rabbitmq/docker-compose.yml
