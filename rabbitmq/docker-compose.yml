@@ -1,0 +1,67 @@
+# Clúster RabbitMQ de 3 nodos (rabbit2 y rabbit3 se unen a rabbit1 al arrancar).
+# Las credenciales NO van en este archivo: se leen de rabbitmq/.env (ver .env.example).
+# Levantar:  docker compose up -d
+
+x-rabbit-env: &rabbit-env
+  RABBITMQ_ERLANG_COOKIE: "${RABBITMQ_ERLANG_COOKIE:?defina RABBITMQ_ERLANG_COOKIE en rabbitmq/.env}"
+  RABBITMQ_DEFAULT_USER: "${RABBITMQ_DEFAULT_USER:-usuario1}"
+  RABBITMQ_DEFAULT_PASS: "${RABBITMQ_DEFAULT_PASS:?defina RABBITMQ_DEFAULT_PASS en rabbitmq/.env}"
+  RABBITMQ_DEFAULT_VHOST: /
+
+services:
+  rabbit1:
+    image: rabbitmq:4-management
+    container_name: rabbit1
+    hostname: rabbit1
+    restart: unless-stopped
+    environment:
+      <<: *rabbit-env
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbit1-data:/var/lib/rabbitmq
+    networks: [rabbit-net]
+
+  rabbit2:
+    image: rabbitmq:4-management
+    container_name: rabbit2
+    hostname: rabbit2
+    restart: unless-stopped
+    environment:
+      <<: *rabbit-env
+    command: >-
+      bash -ec "rabbitmq-server &
+      until rabbitmq-diagnostics -q ping; do sleep 2; done;
+      rabbitmqctl stop_app; rabbitmqctl reset;
+      rabbitmqctl join_cluster rabbit@rabbit1; rabbitmqctl start_app; wait"
+    depends_on: [rabbit1]
+    volumes:
+      - rabbit2-data:/var/lib/rabbitmq
+    networks: [rabbit-net]
+
+  rabbit3:
+    image: rabbitmq:4-management
+    container_name: rabbit3
+    hostname: rabbit3
+    restart: unless-stopped
+    environment:
+      <<: *rabbit-env
+    command: >-
+      bash -ec "rabbitmq-server &
+      until rabbitmq-diagnostics -q ping; do sleep 2; done;
+      rabbitmqctl stop_app; rabbitmqctl reset;
+      rabbitmqctl join_cluster rabbit@rabbit1; rabbitmqctl start_app; wait"
+    depends_on: [rabbit1]
+    volumes:
+      - rabbit3-data:/var/lib/rabbitmq
+    networks: [rabbit-net]
+
+volumes:
+  rabbit1-data:
+  rabbit2-data:
+  rabbit3-data:
+
+networks:
+  rabbit-net:
+    name: rabbit-net
