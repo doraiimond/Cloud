@@ -59,6 +59,12 @@ spring:
       ack-mode: record
       concurrency: "${KAFKA_LISTENER_CONCURRENCY:3}"
 
+spring:
+  rabbitmq:
+    listener:
+      simple:
+        default-requeue-rejected: false
+
 rabbitmq:
   management:
     url: "${RABBITMQ_MANAGEMENT_URL:http://172.31.42.73:15673}"
