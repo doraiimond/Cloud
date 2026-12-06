@@ -54,7 +54,7 @@ public class KafkaController {
     @PostMapping("/topics")
     public ResponseEntity<?> createTopic(@RequestParam String name,
                                          @RequestParam(defaultValue = "3") int partitions,
-                                         @RequestParam(defaultValue = "1") short replicationFactor) {
+                                         @RequestParam(defaultValue = "3") short replicationFactor) {
         try {
             admin.create(name, partitions, replicationFactor);
             return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("created", name));
@@ -87,6 +87,20 @@ public class KafkaController {
     public ResponseEntity<?> test(@RequestBody(required = false) DemoRequest request) {
         DemoRequest demo = request == null ? new DemoRequest(null, 1) : request;
         int count = Math.max(1, Math.min(100, demo.cantidad()));
+
+        if (demo.topic() != null && !demo.topic().isBlank()) {
+            for (int i = 0; i < count; i++) {
+                String id = "KAFKA-DEMO-" + Instant.now().toEpochMilli() + "-" + i;
+                KafkaEventDto event = KafkaEventDto.of((long) (id.hashCode() & Integer.MAX_VALUE),
+                        "DEMO_DINAMICO", demo.topic(), "PUBLICAR", "Mensaje dinámico en " + demo.topic());
+                producer.publish(demo.topic(), event.eventId(), event);
+            }
+            return ResponseEntity.accepted().body(Map.of(
+                    "mensaje", count + " eventos publicados en el tópico dinámico " + demo.topic(),
+                    "topic", demo.topic(),
+                    "cantidad", count));
+        }
+
         for (int i = 0; i < count; i++) {
             String id = "KAFKA-DEMO-" + Instant.now().toEpochMilli() + "-" + i;
             KafkaEventDto event = KafkaEventDto.of((long) (id.hashCode() & Integer.MAX_VALUE),
