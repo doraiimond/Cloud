@@ -4,14 +4,14 @@ import com.CloudNative.spring.kafka.KafkaAdminService;
 import com.CloudNative.spring.kafka.KafkaConsumerService;
 import com.CloudNative.spring.kafka.KafkaProducerService;
 import com.CloudNative.spring.kafka.KafkaTopics;
-import com.CloudNative.spring.kafka.dto.KafkaEventDto;
-import com.CloudNative.spring.kafka.dto.KafkaNotificationDto;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/v1/kafka")
@@ -20,13 +20,18 @@ public class KafkaController {
     private final KafkaProducerService producer;
     private final KafkaConsumerService consumer;
     private final KafkaTopics topics;
+    private final KafkaTemplate<String, String> kafkaTemplate;
 
-    public KafkaController(KafkaAdminService admin, KafkaProducerService producer,
-                           KafkaConsumerService consumer, KafkaTopics topics) {
+    public KafkaController(KafkaAdminService admin,
+                           KafkaProducerService producer,
+                           KafkaConsumerService consumer,
+                           KafkaTopics topics,
+                           KafkaTemplate<String, String> kafkaTemplate) {
         this.admin = admin;
         this.producer = producer;
         this.consumer = consumer;
         this.topics = topics;
+        this.kafkaTemplate = kafkaTemplate;
     }
 
     @GetMapping("/monitor")
@@ -54,11 +59,27 @@ public class KafkaController {
     @PostMapping("/topics")
     public ResponseEntity<?> createTopic(@RequestParam String name,
                                          @RequestParam(defaultValue = "3") int partitions,
-                                         @RequestParam(defaultValue = "1") short replicationFactor) {
+                                         @RequestParam(defaultValue = "3") short replicationFactor) {
         try {
             admin.create(name, partitions, replicationFactor);
             return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("created", name));
         } catch (Exception e) { return failure(e); }
+    }
+
+    @PostMapping("/topics/dinamico")
+    public ResponseEntity<?> crearTopicoDinamico(@RequestParam String tipo) {
+        try {
+            String topico = admin.asegurarTopicoOCrearDinamico(tipo);
+            return ResponseEntity.ok(Map.of(
+                    "topic", topico,
+                    "partitions", 3,
+                    "replicationFactor", 3
+            ));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            return failure(e);
+        }
     }
 
     @PutMapping("/topics/{name}/retention")
@@ -84,24 +105,30 @@ public class KafkaController {
     }
 
     @PostMapping("/test")
-    public ResponseEntity<?> test(@RequestBody(required = false) DemoRequest request) {
-        DemoRequest demo = request == null ? new DemoRequest(null, 1) : request;
-        int count = Math.max(1, Math.min(100, demo.cantidad()));
-        for (int i = 0; i < count; i++) {
-            String id = "KAFKA-DEMO-" + Instant.now().toEpochMilli() + "-" + i;
-            KafkaEventDto event = KafkaEventDto.of((long) (id.hashCode() & Integer.MAX_VALUE),
-                    "DEMO_KAFKA", "mensajeria", "PUBLICAR", "Mensaje de prueba " + id);
-            producer.publishEvent(event);
-            producer.publishNotification(new KafkaNotificationDto(
-                    event.eventId(), "DEMO", "frontend", "Notificación " + id, Instant.now()));
+    public ResponseEntity<?> publicarPrueba(@RequestBody(required = false) Map<String, Object> body) {
+        int cantidad = 1;
+        if (body != null && body.get("cantidad") != null) {
+            cantidad = Math.min(100, Math.max(1, Integer.parseInt(body.get("cantidad").toString())));
         }
-        return ResponseEntity.accepted().body(Map.of(
-                "mensaje", count + " eventos publicados en los dos tópicos Kafka",
-                "topics", Map.of("events", topics.events(), "notifications", topics.notifications()),
-                "cantidad", count));
+        try {
+            for (int i = 1; i <= cantidad; i++) {
+                String payload = String.format(
+                        "{\"evento\":\"PRUEBA_FRONTEND\",\"indice\":%d,\"timestamp\":\"%s\"}",
+                        i, Instant.now()
+                );
+                kafkaTemplate.send(topics.events(), "test-" + i, payload)
+                        .get(5, TimeUnit.SECONDS);
+            }
+            return ResponseEntity.ok(Map.of(
+                    "mensaje", "Se publicaron " + cantidad + " eventos en " + topics.events(),
+                    "topic", topics.events()
+            ));
+        } catch (Exception e) {
+            return failure(e);
+        }
     }
 
-    private ResponseEntity<Map<String, String>> failure(Exception e) {
+    private ResponseEntity<?> failure(Exception e) {
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .body(Map.of("error", "Operación Kafka no disponible", "detail", e.getClass().getSimpleName()));
     }
