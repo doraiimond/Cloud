@@ -2,12 +2,10 @@ import { useEffect, useState } from "react";
 import { useMsal } from "@azure/msal-react";
 import { loginRequest } from "./authConfig";
 
-
 const RABBITMQ_UI_URL = "http://3.233.102.102:15673";
 const API_BASE = "/api/v1";
 const NODOS = ["rabbit@rabbit1", "rabbit@rabbit2", "rabbit@rabbit3"];
 const KAFKA_UI_URL = "http://3.233.102.102:8081";
-
 
 function decodificarParte(token, parte) {
   try {
@@ -23,9 +21,7 @@ function decodificarParte(token, parte) {
     const texto = decodeURIComponent(
       atob(base64)
         .split("")
-        .map(c =>
-          "%" + c.charCodeAt(0).toString(16).padStart(2, "0")
-        )
+        .map(c => "%" + c.charCodeAt(0).toString(16).padStart(2, "0"))
         .join("")
     );
 
@@ -54,34 +50,6 @@ function formatearFecha(fecha) {
     : d.toLocaleString("es-CL");
 }
 
-async function solicitar(ruta, opciones = {}) {
-  const respuesta = await fetch(`${API_BASE}${ruta}`, {
-    cache: "no-store",
-    ...opciones,
-    headers: {
-      Accept: "application/json",
-      ...(opciones.body
-        ? { "Content-Type": "application/json" }
-        : {}),
-      ...opciones.headers,
-    },
-  });
-
-  if (!respuesta.ok) {
-    const detalle = await respuesta.text().catch(() => "");
-
-    throw new Error(
-      `HTTP ${respuesta.status}${
-        detalle ? `: ${detalle.slice(0, 180)}` : ""
-      }`
-    );
-  }
-
-  if (respuesta.status === 204) return null;
-
-  return respuesta.json();
-}
-
 function Tabla({ columnas, filas, vacio = "Sin registros." }) {
   return (
     <div style={estilos.tablaContenedor}>
@@ -99,10 +67,7 @@ function Tabla({ columnas, filas, vacio = "Sin registros." }) {
         <tbody>
           {filas.length === 0 ? (
             <tr>
-              <td
-                colSpan={columnas.length}
-                style={estilos.celda}
-              >
+              <td colSpan={columnas.length} style={estilos.celda}>
                 {vacio}
               </td>
             </tr>
@@ -147,16 +112,19 @@ export default function App() {
 
   const [ultimaActualizacion, setUltimaActualizacion] = useState(null);
 
-  // MONITOREO RABBITMQ
+  // MONITOREO Y GESTIÓN RABBITMQ
   const [nodos, setNodos] = useState([]);
   const [colas, setColas] = useState([]);
   const [exchanges, setExchanges] = useState([]);
   const [bindings, setBindings] = useState([]);
+  const [categoriaRabbit, setCategoriaRabbit] = useState("");
+  const [resultadoDinamicoRabbit, setResultadoDinamicoRabbit] = useState("");
 
   const [errorRabbit, setErrorRabbit] = useState("");
   const [cargandoRabbit, setCargandoRabbit] = useState(false);
   const [ultimaRabbit, setUltimaRabbit] = useState(null);
 
+  // MONITOREO Y GESTIÓN KAFKA
   const [kafkaTopics, setKafkaTopics] = useState([]);
   const [kafkaGroups, setKafkaGroups] = useState([]);
   const [kafkaConsumed, setKafkaConsumed] = useState({});
@@ -164,24 +132,54 @@ export default function App() {
   const [cargandoKafka, setCargandoKafka] = useState(false);
   const [resultadoKafka, setResultadoKafka] = useState("");
   const [cantidadKafka, setCantidadKafka] = useState(1);
+  const [tipoTopicoKafka, setTipoTopicoKafka] = useState("");
+
+  async function solicitar(ruta, opciones = {}) {
+    let authHeader = {};
+    if (usuario) {
+      const tokenResp = await instance.acquireTokenSilent({
+        ...loginRequest,
+        account: usuario,
+      });
+      if (tokenResp?.idToken) {
+        authHeader = { Authorization: `Bearer ${tokenResp.idToken}` };
+      }
+    }
+
+    const respuesta = await fetch(`${API_BASE}${ruta}`, {
+      cache: "no-store",
+      ...opciones,
+      headers: {
+        Accept: "application/json",
+        ...authHeader,
+        ...(opciones.body ? { "Content-Type": "application/json" } : {}),
+        ...opciones.headers,
+      },
+    });
+
+    if (!respuesta.ok) {
+      const detalle = await respuesta.text().catch(() => "");
+      throw new Error(
+        `HTTP ${respuesta.status}${detalle ? `: ${detalle.slice(0, 180)}` : ""}`
+      );
+    }
+
+    if (respuesta.status === 204) return null;
+    return respuesta.json();
+  }
 
   async function cargarEventos(silencioso = false) {
     if (!silencioso) setCargandoEventos(true);
-
     try {
       const datos = await solicitar("/eventos");
-
       if (!Array.isArray(datos)) {
         throw new Error("La respuesta no es una lista.");
       }
-
       setEventos(datos);
       setErrorEventos("");
       setUltimaActualizacion(new Date());
     } catch (e) {
-      setErrorEventos(
-        `No se pudieron consultar los eventos: ${e.message}`
-      );
+      setErrorEventos(`No se pudieron consultar los eventos: ${e.message}`);
     } finally {
       if (!silencioso) setCargandoEventos(false);
     }
@@ -190,23 +188,17 @@ export default function App() {
   async function cargarUsuarios() {
     setCargandoUsuarios(true);
     setMostrarUsuarios(true);
-
     try {
       const datos = await solicitar("/usuarios");
-
       if (!Array.isArray(datos)) {
         throw new Error("La respuesta no es una lista.");
       }
-
       setUsuarios(datos);
       setErrorUsuarios("");
-
-      // GET /usuarios también genera un evento.
       await cargarEventos(true);
+      await cargarKafka(true);
     } catch (e) {
-      setErrorUsuarios(
-        `No se pudieron consultar los usuarios: ${e.message}`
-      );
+      setErrorUsuarios(`No se pudieron consultar los usuarios: ${e.message}`);
     } finally {
       setCargandoUsuarios(false);
     }
@@ -220,7 +212,6 @@ export default function App() {
 
     setGuardando(true);
     setMensaje("");
-
     try {
       await solicitar("/usuarios", {
         method: "POST",
@@ -230,15 +221,11 @@ export default function App() {
         }),
       });
 
-      setMensaje(
-        `Usuario ${nuevoNombre.trim()} creado. Evento enviado a RabbitMQ.`
-      );
-
+      setMensaje(`Usuario ${nuevoNombre.trim()} creado. Evento enviado a RabbitMQ y Kafka.`);
       setNombre("");
       setCorreo("");
-
       await cargarEventos(true);
-
+      await cargarKafka(true);
       setMostrarUsuarios(false);
     } catch (e) {
       setMensaje(`Error al crear usuario: ${e.message}`);
@@ -247,22 +234,17 @@ export default function App() {
     }
   }
 
-  // UNA SOLA CONSULTA OBTIENE TODO EL MONITOREO.
   async function cargarRabbit(silencioso = false) {
     if (!silencioso) setCargandoRabbit(true);
-
     try {
       const datos = await solicitar("/rabbitmq/monitor");
-
       if (
         !Array.isArray(datos?.nodes) ||
         !Array.isArray(datos?.queues) ||
         !Array.isArray(datos?.exchanges) ||
         !Array.isArray(datos?.bindings)
       ) {
-        throw new Error(
-          "El backend devolvió un formato inesperado."
-        );
+        throw new Error("El backend devolvió un formato inesperado.");
       }
 
       setNodos(datos.nodes);
@@ -272,19 +254,68 @@ export default function App() {
 
       setErrorRabbit("");
       setUltimaRabbit(new Date());
-      // Guardamos muestras de tasas reales para visualizar actividad reciente.
-      const exchangesApp = datos.exchanges.filter(x => x.name && !x.internal && !x.name.startsWith("amq."));
-      const publicados = exchangesApp.reduce((s, x) => s + (x.message_stats?.publish_in_details?.rate ?? 0), 0);
-      const confirmados = datos.queues.reduce((s, q) => s + (q.message_stats?.ack_details?.rate ?? 0), 0);
-      setActividadRabbit(prev => [...prev.slice(-29), {
-        hora: new Date().toLocaleTimeString("es-CL"), publicados, confirmados
-      }]);
-    } catch (e) {
-      setErrorRabbit(
-        `No se pudo consultar RabbitMQ: ${e.message}`
+
+      const exchangesApp = datos.exchanges.filter(
+        x => x.name && !x.internal && !x.name.startsWith("amq.")
       );
+      const publicados = exchangesApp.reduce(
+        (s, x) => s + (x.message_stats?.publish_in_details?.rate ?? 0),
+        0
+      );
+      const confirmados = datos.queues.reduce(
+        (s, q) => s + (q.message_stats?.ack_details?.rate ?? 0),
+        0
+      );
+      setActividadRabbit(prev => [
+        ...prev.slice(-29),
+        { hora: new Date().toLocaleTimeString("es-CL"), publicados, confirmados },
+      ]);
+    } catch (e) {
+      setErrorRabbit(`No se pudo consultar RabbitMQ: ${e.message}`);
     } finally {
       if (!silencioso) setCargandoRabbit(false);
+    }
+  }
+
+  async function crearRecursosDinamicosRabbit(e) {
+    e.preventDefault();
+    if (!categoriaRabbit.trim()) return;
+    setResultadoDinamicoRabbit("");
+    setErrorRabbit("");
+    try {
+      const res = await solicitar(
+        `/rabbitmq/dinamico?categoria=${encodeURIComponent(categoriaRabbit.trim())}`,
+        { method: "POST" }
+      );
+      setResultadoDinamicoRabbit(
+        `Recursos creados: Exchange ${res.exchange} -> Cola Quorum ${res.queue} (${res.routingKey})`
+      );
+      setCategoriaRabbit("");
+      await cargarRabbit();
+    } catch (err) {
+      setErrorRabbit(`Error creando recursos dinámicos en RabbitMQ: ${err.message}`);
+    }
+  }
+
+  async function eliminarColaRabbit(nombreCola) {
+    try {
+      await solicitar(`/rabbitmq/queues/${encodeURIComponent(nombreCola)}`, {
+        method: "DELETE",
+      });
+      await cargarRabbit();
+    } catch (err) {
+      setErrorRabbit(`Error eliminando cola ${nombreCola}: ${err.message}`);
+    }
+  }
+
+  async function eliminarExchangeRabbit(nombreExchange) {
+    try {
+      await solicitar(`/rabbitmq/exchanges/${encodeURIComponent(nombreExchange)}`, {
+        method: "DELETE",
+      });
+      await cargarRabbit();
+    } catch (err) {
+      setErrorRabbit(`Error eliminando exchange ${nombreExchange}: ${err.message}`);
     }
   }
 
@@ -303,6 +334,36 @@ export default function App() {
       setErrorKafka(`No se pudo consultar Kafka: ${e.message}`);
     } finally {
       if (!silencioso) setCargandoKafka(false);
+    }
+  }
+
+  async function crearTopicoDinamicoKafka(e) {
+    e.preventDefault();
+    if (!tipoTopicoKafka.trim()) return;
+    setResultadoKafka("");
+    setErrorKafka("");
+    try {
+      const res = await solicitar(
+        `/kafka/topics/dinamico?tipo=${encodeURIComponent(tipoTopicoKafka.trim())}`,
+        { method: "POST" }
+      );
+      setResultadoKafka(`Tópico activo: ${res.topic} (3 particiones, 3 réplicas)`);
+      setTipoTopicoKafka("");
+      await cargarKafka();
+    } catch (err) {
+      setErrorKafka(`No se pudo crear el tópico dinámico: ${err.message}`);
+    }
+  }
+
+  async function eliminarTopicoKafka(nombreTopico) {
+    try {
+      await solicitar(`/kafka/topics/${encodeURIComponent(nombreTopico)}`, {
+        method: "DELETE",
+      });
+      setResultadoKafka(`Tópico ${nombreTopico} eliminado.`);
+      await cargarKafka();
+    } catch (err) {
+      setErrorKafka(`No se pudo eliminar el tópico ${nombreTopico}: ${err.message}`);
     }
   }
 
@@ -327,20 +388,9 @@ export default function App() {
     cargarRabbit();
     cargarKafka();
 
-    const intervaloEventos = setInterval(
-      () => cargarEventos(true),
-      5000
-    );
-
-    const intervaloRabbit = setInterval(
-      () => cargarRabbit(true),
-      15000
-    );
-
-    const intervaloKafka = setInterval(
-      () => cargarKafka(true),
-      15000
-    );
+    const intervaloEventos = setInterval(() => cargarEventos(true), 5000);
+    const intervaloRabbit = setInterval(() => cargarRabbit(true), 15000);
+    const intervaloKafka = setInterval(() => cargarKafka(true), 15000);
 
     return () => {
       clearInterval(intervaloEventos);
@@ -358,16 +408,18 @@ export default function App() {
       if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 100) {
         throw new Error("La cantidad debe estar entre 1 y 100.");
       }
-      // Requiere implementar este endpoint en Spring Boot.
       const respuesta = await solicitar("/rabbitmq/test", {
         method: "POST",
         body: JSON.stringify({ cantidad }),
       });
-      setResultadoPrueba(respuesta?.mensaje || `Solicitud de ${cantidad} mensajes aceptada por el backend. Comprueba las métricas para verificar su publicación y consumo.`);
+      setResultadoPrueba(
+        respuesta?.mensaje ||
+          `Solicitud de ${cantidad} mensajes aceptada por el backend.`
+      );
       await cargarRabbit();
       await cargarEventos(true);
     } catch (e) {
-      setErrorPrueba(`No se pudieron generar mensajes: ${e.message}. Comprueba que POST /api/v1/rabbitmq/test exista en Spring Boot.`);
+      setErrorPrueba(`No se pudieron generar mensajes: ${e.message}`);
     } finally {
       setEnviandoPrueba(false);
     }
@@ -376,15 +428,15 @@ export default function App() {
   async function obtenerToken() {
     try {
       setTokenError("");
-
       const resultado = await instance.acquireTokenSilent({
         ...loginRequest,
         account: usuario,
       });
 
+      const jwt = resultado.idToken || resultado.accessToken;
       setTokenInfo({
-        header: decodificarParte(resultado.accessToken, 0),
-        payload: decodificarParte(resultado.accessToken, 1),
+        header: decodificarParte(jwt, 0),
+        payload: decodificarParte(jwt, 1),
       });
     } catch (e) {
       console.error(e);
@@ -392,81 +444,68 @@ export default function App() {
     }
   }
 
-  const procesados = eventos.filter(
-    e => e.estado === "PROCESADO"
-  ).length;
-
-  const pendientes = eventos.filter(
-    e => e.estado === "PENDIENTE"
-  ).length;
-
-  const nodosActivos = nodos.filter(
-    n => n.running === true
-  ).length;
+  const procesados = eventos.filter(e => e.estado === "PROCESADO").length;
+  const pendientes = eventos.filter(e => e.estado === "PENDIENTE").length;
+  const nodosActivos = nodos.filter(n => n.running === true).length;
 
   const mensajesPendientes = colas.reduce(
     (total, cola) => total + (cola.messages_ready ?? 0),
     0
   );
-
   const mensajesEnProceso = colas.reduce(
-    (total, cola) =>
-      total + (cola.messages_unacknowledged ?? 0),
+    (total, cola) => total + (cola.messages_unacknowledged ?? 0),
     0
   );
-
   const consumidores = colas.reduce(
     (total, cola) => total + (cola.consumers ?? 0),
     0
   );
 
-  // Ocultamos exchanges internos de RabbitMQ.
   const exchangesAplicacion = exchanges.filter(
     exchange =>
-      exchange.name &&
-      !exchange.internal &&
-      !exchange.name.startsWith("amq.")
+      exchange.name && !exchange.internal && !exchange.name.startsWith("amq.")
   );
 
-  // Ocultamos bindings automáticos hacia la exchange por defecto.
   const bindingsAplicacion = bindings.filter(
-    binding =>
-      binding.source &&
-      !binding.source.startsWith("amq.")
+    binding => binding.source && !binding.source.startsWith("amq.")
   );
 
   const publicacionesPorSegundo = exchangesAplicacion.reduce(
-    (s, x) => s + (x.message_stats?.publish_in_details?.rate ?? 0), 0
+    (s, x) => s + (x.message_stats?.publish_in_details?.rate ?? 0),
+    0
   );
   const ackPorSegundo = colas.reduce(
-    (s, q) => s + (q.message_stats?.ack_details?.rate ?? 0), 0
+    (s, q) => s + (q.message_stats?.ack_details?.rate ?? 0),
+    0
   );
   const entregasPorSegundo = colas.reduce(
-    (s, q) => s + (q.message_stats?.deliver_get_details?.rate ?? 0), 0
+    (s, q) => s + (q.message_stats?.deliver_get_details?.rate ?? 0),
+    0
   );
   const publicadosAcumulados = exchangesAplicacion.reduce(
-    (s, x) => s + (x.message_stats?.publish_in ?? 0), 0
+    (s, x) => s + (x.message_stats?.publish_in ?? 0),
+    0
   );
   const ackAcumulados = colas.reduce(
-    (s, q) => s + (q.message_stats?.ack ?? 0), 0
+    (s, q) => s + (q.message_stats?.ack ?? 0),
+    0
   );
-  const hayMetricasPublicacion = exchangesAplicacion.some(x => typeof x.message_stats?.publish_in === "number");
-  const hayMetricasAck = colas.some(q => typeof q.message_stats?.ack === "number");
+  const hayMetricasPublicacion = exchangesAplicacion.some(
+    x => typeof x.message_stats?.publish_in === "number"
+  );
+  const hayMetricasAck = colas.some(
+    q => typeof q.message_stats?.ack === "number"
+  );
 
   if (!usuario) {
     return (
       <main style={estilos.login}>
         <h1>Cloud Native Dashboard</h1>
-        <p>
-          Inicia sesión para acceder al panel de monitoreo.
-        </p>
-
+        <p>Inicia sesión para acceder al panel de monitoreo.</p>
         <button
           style={estilos.botonPrincipal}
           disabled={inProgress !== "none"}
-          onClick={() =>
-            instance.loginRedirect(loginRequest)
-          }
+          onClick={() => instance.loginRedirect(loginRequest)}
         >
           {inProgress === "none"
             ? "Iniciar sesión con Microsoft"
@@ -478,15 +517,37 @@ export default function App() {
 
   return (
     <main style={estilos.contenedor}>
+      <header style={estilos.encabezado}>
+        <div>
+          <p style={estilos.subtitulo}>CLOUD NATIVE · MONITOREO</p>
+          <h1 style={estilos.titulo}>Panel de control</h1>
+          <p style={estilos.textoSecundario}>
+            Microsoft Entra ID · Spring Boot · Kafka (3 Brokers) · RabbitMQ · MySQL RDS
+          </p>
+        </div>
+
+        <button
+          style={estilos.botonSecundario}
+          onClick={() => instance.logoutRedirect()}
+        >
+          Cerrar sesión
+        </button>
+      </header>
+
+      {/* KAFKA */}
       <section style={estilos.tarjeta}>
         <div style={estilos.encabezadoSeccion}>
           <div>
             <p style={estilos.subtitulo}>KAFKA · MENSAJERÍA EVENT-DRIVEN</p>
-            <h2>Tópicos, consumidores y Kafka UI</h2>
+            <h2>Tópicos, consumidores y administración dinámica</h2>
           </div>
           <div style={estilos.acciones}>
-            <button type="button" style={estilos.botonSecundario}
-              onClick={() => cargarKafka()} disabled={cargandoKafka}>
+            <button
+              type="button"
+              style={estilos.botonSecundario}
+              onClick={() => cargarKafka()}
+              disabled={cargandoKafka}
+            >
               {cargandoKafka ? "Consultando..." : "Actualizar Kafka"}
             </button>
             <a
@@ -499,38 +560,98 @@ export default function App() {
             </a>
           </div>
         </div>
+
         {errorKafka && <p style={estilos.error}>{errorKafka}</p>}
-        {resultadoKafka && <p style={{ color: "#86efac" }} role="status">{resultadoKafka}</p>}
+        {resultadoKafka && (
+          <p style={{ color: "#86efac" }} role="status">
+            {resultadoKafka}
+          </p>
+        )}
+
         <div style={estilos.resumen}>
-          <div style={estilos.tarjetaResumen}>Tópicos<strong>{kafkaTopics.length}</strong></div>
-          <div style={estilos.tarjetaResumen}>Consumer groups<strong>{kafkaGroups.length}</strong></div>
-          <div style={estilos.tarjetaResumen}>Eventos consumidos<strong>{kafkaConsumed.events ?? 0}</strong></div>
-          <div style={estilos.tarjetaResumen}>Notificaciones consumidas<strong>{kafkaConsumed.notifications ?? 0}</strong></div>
+          <div style={estilos.tarjetaResumen}>
+            Tópicos<strong>{kafkaTopics.length}</strong>
+          </div>
+          <div style={estilos.tarjetaResumen}>
+            Consumer groups<strong>{kafkaGroups.length}</strong>
+          </div>
+          <div style={estilos.tarjetaResumen}>
+            Eventos consumidos<strong>{kafkaConsumed.events ?? 0}</strong>
+          </div>
+          <div style={estilos.tarjetaResumen}>
+            Notificaciones / Alertas
+            <strong>{kafkaConsumed.notifications ?? 0}</strong>
+          </div>
         </div>
+
         <div style={estilos.acciones}>
           <label style={{ color: "#cbd5e1", fontSize: 13 }}>
             Eventos de prueba
-            <select style={{ ...estilos.input, minWidth: 140 }} value={cantidadKafka}
-              onChange={e => setCantidadKafka(Number(e.target.value))}>
-              {[1, 10, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}
+            <select
+              style={{ ...estilos.input, minWidth: 140 }}
+              value={cantidadKafka}
+              onChange={e => setCantidadKafka(Number(e.target.value))}
+            >
+              {[1, 10, 50, 100].map(n => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
             </select>
           </label>
-          <button type="button" style={estilos.botonPrincipal} onClick={generarMensajesKafka}>
+          <button
+            type="button"
+            style={{ ...estilos.botonPrincipal, alignSelf: "end" }}
+            onClick={generarMensajesKafka}
+          >
             Publicar en Kafka
           </button>
+
+          <form
+            onSubmit={crearTopicoDinamicoKafka}
+            style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}
+          >
+            <label style={{ color: "#cbd5e1", fontSize: 13 }}>
+              Nuevo tópico dinámico (ej. CAMBIO_ROL)
+              <input
+                style={{ ...estilos.input, minWidth: 220 }}
+                value={tipoTopicoKafka}
+                onChange={e => setTipoTopicoKafka(e.target.value)}
+                placeholder="Tipo de evento"
+              />
+            </label>
+            <button type="submit" style={estilos.botonSecundario}>
+              Crear tópico (RF=3)
+            </button>
+          </form>
         </div>
+
         <Tabla
-          columnas={["Tópico", "Particiones", "Réplicas", "Retención", "Cleanup policy"]}
+          columnas={["Tópico", "Particiones", "Réplicas", "Retención", "Cleanup policy", "Acciones"]}
           filas={kafkaTopics.map(topic => (
             <tr key={topic.name}>
-              <td style={estilos.celda}><strong>{topic.name}</strong></td>
+              <td style={estilos.celda}>
+                <strong>{topic.name}</strong>
+              </td>
               <td style={estilos.celda}>{topic.partitions ?? 0}</td>
               <td style={estilos.celda}>{topic.replicas ?? 0}</td>
               <td style={estilos.celda}>{topic.retentionMs || "default"}</td>
               <td style={estilos.celda}>{topic.cleanupPolicy || "delete"}</td>
+              <td style={estilos.celda}>
+                {!topic.name.startsWith("__") && (
+                  <button
+                    type="button"
+                    style={estilos.botonPeligro}
+                    onClick={() => eliminarTopicoKafka(topic.name)}
+                  >
+                    Eliminar
+                  </button>
+                )}
+              </td>
             </tr>
           ))}
         />
+
         <h3>Consumer groups</h3>
         <Tabla
           columnas={["Grupo", "Estado"]}
@@ -542,28 +663,6 @@ export default function App() {
           ))}
         />
       </section>
-      <header style={estilos.encabezado}>
-        <div>
-          <p style={estilos.subtitulo}>
-            CLOUD NATIVE · MONITOREO
-          </p>
-
-          <h1 style={estilos.titulo}>
-            Panel de control
-          </h1>
-
-          <p style={estilos.textoSecundario}>
-            Microsoft Entra ID · Spring Boot · RabbitMQ · MySQL RDS
-          </p>
-        </div>
-
-        <button
-          style={estilos.botonSecundario}
-          onClick={() => instance.logoutRedirect()}
-        >
-          Cerrar sesión
-        </button>
-      </header>
 
       {/* MICROSOFT ENTRA ID */}
       <section style={estilos.tarjeta}>
@@ -590,39 +689,31 @@ export default function App() {
         </div>
 
         <div style={estilos.acciones}>
-          <button
-            style={estilos.botonPrincipal}
-            onClick={obtenerToken}
-          >
-            Obtener y analizar Access Token
+          <button style={estilos.botonPrincipal} onClick={obtenerToken}>
+            Obtener y analizar JWT
           </button>
 
           <button
             style={estilos.botonSecundario}
             disabled={guardando}
             onClick={() =>
-              crearUsuario(
-                usuario.name || usuario.username,
-                usuario.username
-              )
+              crearUsuario(usuario.name || usuario.username, usuario.username)
             }
           >
             Registrar mi cuenta en RDS
           </button>
         </div>
 
-        {tokenError && (
-          <p style={estilos.error}>{tokenError}</p>
-        )}
+        {tokenError && <p style={estilos.error}>{tokenError}</p>}
 
         {tokenInfo && (
           <div style={{ marginTop: 20 }}>
-            <h3>Header del Access Token</h3>
+            <h3>Header del Token</h3>
             <pre style={estilos.json}>
               {JSON.stringify(tokenInfo.header, null, 2)}
             </pre>
 
-            <h3>Payload del Access Token</h3>
+            <h3>Payload del Token</h3>
             <pre style={estilos.json}>
               {JSON.stringify(tokenInfo.payload, null, 2)}
             </pre>
@@ -634,9 +725,7 @@ export default function App() {
       <section style={estilos.tarjeta}>
         <div style={estilos.encabezadoSeccion}>
           <div>
-            <p style={estilos.subtitulo}>
-              INFRAESTRUCTURA AWS
-            </p>
+            <p style={estilos.subtitulo}>INFRAESTRUCTURA AWS</p>
             <h2>Clúster RabbitMQ</h2>
           </div>
 
@@ -646,9 +735,7 @@ export default function App() {
               disabled={cargandoRabbit}
               onClick={() => cargarRabbit()}
             >
-              {cargandoRabbit
-                ? "Consultando..."
-                : "Actualizar RabbitMQ"}
+              {cargandoRabbit ? "Consultando..." : "Actualizar RabbitMQ"}
             </button>
 
             <a
@@ -662,9 +749,28 @@ export default function App() {
           </div>
         </div>
 
-        {errorRabbit && (
-          <p style={estilos.error}>{errorRabbit}</p>
+        {errorRabbit && <p style={estilos.error}>{errorRabbit}</p>}
+        {resultadoDinamicoRabbit && (
+          <p style={{ color: "#86efac" }}>{resultadoDinamicoRabbit}</p>
         )}
+
+        <form
+          onSubmit={crearRecursosDinamicosRabbit}
+          style={{ ...estilos.acciones, alignItems: "end" }}
+        >
+          <label style={{ color: "#cbd5e1", fontSize: 13 }}>
+            Aprovisionar Exchange + Cola Quorum + Binding
+            <input
+              style={{ ...estilos.input, minWidth: 240 }}
+              value={categoriaRabbit}
+              onChange={e => setCategoriaRabbit(e.target.value)}
+              placeholder="Ej. auditoria"
+            />
+          </label>
+          <button type="submit" style={estilos.botonPrincipal}>
+            Crear recursos dinámicos
+          </button>
+        </form>
 
         <div style={estilos.resumen}>
           <div style={estilos.tarjetaResumen}>
@@ -681,9 +787,7 @@ export default function App() {
 
           <div style={estilos.tarjetaResumen}>
             Mensajes pendientes
-            <strong style={{ color: "#fbbf24" }}>
-              {mensajesPendientes}
-            </strong>
+            <strong style={{ color: "#fbbf24" }}>{mensajesPendientes}</strong>
           </div>
 
           <div style={estilos.tarjetaResumen}>
@@ -701,10 +805,7 @@ export default function App() {
 
         <div style={estilos.nodos}>
           {NODOS.map(nombreNodo => {
-            const info = nodos.find(
-              n => n.name === nombreNodo
-            );
-
+            const info = nodos.find(n => n.name === nombreNodo);
             const estado =
               typeof info?.running === "boolean"
                 ? info.running
@@ -713,16 +814,9 @@ export default function App() {
                 : "Sin verificar";
 
             return (
-              <div
-                key={nombreNodo}
-                style={estilos.nodo}
-              >
+              <div key={nombreNodo} style={estilos.nodo}>
                 <div style={{ fontSize: 26 }}>▣</div>
-
-                <strong>
-                  {nombreNodo.replace("rabbit@", "")}
-                </strong>
-
+                <strong>{nombreNodo.replace("rabbit@", "")}</strong>
                 <span
                   style={{
                     color:
@@ -735,7 +829,6 @@ export default function App() {
                 >
                   {estado}
                 </span>
-
                 <small style={estilos.textoSecundario}>
                   {info?.type || "Nodo RabbitMQ"}
                 </small>
@@ -755,15 +848,8 @@ export default function App() {
 
       {/* COLAS RABBITMQ */}
       <section style={estilos.tarjeta}>
-        <p style={estilos.subtitulo}>
-          RABBITMQ · MENSAJERÍA
-        </p>
-
+        <p style={estilos.subtitulo}>RABBITMQ · MENSAJERÍA</p>
         <h2>Colas del clúster</h2>
-
-        <p style={estilos.textoSecundario}>
-          Mensajes y consumidores obtenidos desde RabbitMQ Management.
-        </p>
 
         <Tabla
           columnas={[
@@ -775,53 +861,43 @@ export default function App() {
             "Total",
             "Consumidores",
             "Nodo líder",
+            "Acciones",
           ]}
           filas={colas.map((cola, i) => (
             <tr key={`${cola.vhost}-${cola.name}-${i}`}>
               <td style={estilos.celda}>
                 <strong>{cola.name}</strong>
               </td>
-
               <td style={estilos.celda}>
-                {cola.type ||
-                  cola.arguments?.["x-queue-type"] ||
-                  "classic"}
+                {cola.type || cola.arguments?.["x-queue-type"] || "classic"}
               </td>
-
               <td style={estilos.celda}>
                 <span
                   style={{
                     ...estilos.estado,
-                    color:
-                      cola.state === "running"
-                        ? "#86efac"
-                        : "#fbbf24",
+                    color: cola.state === "running" ? "#86efac" : "#fbbf24",
                   }}
                 >
                   {cola.state || "No disponible"}
                 </span>
               </td>
-
+              <td style={estilos.celda}>{cola.messages_ready ?? 0}</td>
+              <td style={estilos.celda}>{cola.messages_unacknowledged ?? 0}</td>
+              <td style={estilos.celda}>{cola.messages ?? 0}</td>
+              <td style={estilos.celda}>{cola.consumers ?? 0}</td>
               <td style={estilos.celda}>
-                {cola.messages_ready ?? 0}
+                {cola.leader || cola.node || "No disponible"}
               </td>
-
               <td style={estilos.celda}>
-                {cola.messages_unacknowledged ?? 0}
-              </td>
-
-              <td style={estilos.celda}>
-                {cola.messages ?? 0}
-              </td>
-
-              <td style={estilos.celda}>
-                {cola.consumers ?? 0}
-              </td>
-
-              <td style={estilos.celda}>
-                {cola.leader ||
-                  cola.node ||
-                  "No disponible"}
+                {cola.name.startsWith("q.dinamico.") && (
+                  <button
+                    type="button"
+                    style={estilos.botonPeligro}
+                    onClick={() => eliminarColaRabbit(cola.name)}
+                  >
+                    Eliminar
+                  </button>
+                )}
               </td>
             </tr>
           ))}
@@ -830,35 +906,29 @@ export default function App() {
 
       {/* EXCHANGES */}
       <section style={estilos.tarjeta}>
-        <p style={estilos.subtitulo}>
-          RABBITMQ · ENRUTAMIENTO
-        </p>
-
+        <p style={estilos.subtitulo}>RABBITMQ · ENRUTAMIENTO</p>
         <h2>Exchanges</h2>
 
         <Tabla
-          columnas={[
-            "Exchange",
-            "Tipo",
-            "Durable",
-            "Auto-delete",
-          ]}
+          columnas={["Exchange", "Tipo", "Durable", "Auto-delete", "Acciones"]}
           filas={exchangesAplicacion.map((exchange, i) => (
             <tr key={`${exchange.vhost}-${exchange.name}-${i}`}>
               <td style={estilos.celda}>
                 <strong>{exchange.name}</strong>
               </td>
-
+              <td style={estilos.celda}>{exchange.type || "—"}</td>
+              <td style={estilos.celda}>{exchange.durable ? "Sí" : "No"}</td>
+              <td style={estilos.celda}>{exchange.auto_delete ? "Sí" : "No"}</td>
               <td style={estilos.celda}>
-                {exchange.type || "—"}
-              </td>
-
-              <td style={estilos.celda}>
-                {exchange.durable ? "Sí" : "No"}
-              </td>
-
-              <td style={estilos.celda}>
-                {exchange.auto_delete ? "Sí" : "No"}
+                {exchange.name.startsWith("x.dinamico.") && (
+                  <button
+                    type="button"
+                    style={estilos.botonPeligro}
+                    onClick={() => eliminarExchangeRabbit(exchange.name)}
+                  >
+                    Eliminar
+                  </button>
+                )}
               </td>
             </tr>
           ))}
@@ -867,23 +937,11 @@ export default function App() {
 
       {/* BINDINGS */}
       <section style={estilos.tarjeta}>
-        <p style={estilos.subtitulo}>
-          RABBITMQ · RUTAS
-        </p>
-
+        <p style={estilos.subtitulo}>RABBITMQ · RUTAS</p>
         <h2>Bindings</h2>
 
-        <p style={estilos.textoSecundario}>
-          Relaciones entre exchanges y colas, incluyendo las routing keys.
-        </p>
-
         <Tabla
-          columnas={[
-            "Exchange origen",
-            "Destino",
-            "Tipo destino",
-            "Routing key",
-          ]}
+          columnas={["Exchange origen", "Destino", "Tipo destino", "Routing key"]}
           filas={bindingsAplicacion.map((binding, i) => (
             <tr
               key={
@@ -891,23 +949,12 @@ export default function App() {
                 `${binding.source}-${binding.destination}-${i}`
               }
             >
+              <td style={estilos.celda}>{binding.source || "—"}</td>
               <td style={estilos.celda}>
-                {binding.source || "—"}
+                <strong>{binding.destination || "—"}</strong>
               </td>
-
-              <td style={estilos.celda}>
-                <strong>
-                  {binding.destination || "—"}
-                </strong>
-              </td>
-
-              <td style={estilos.celda}>
-                {binding.destination_type || "—"}
-              </td>
-
-              <td style={estilos.celda}>
-                {binding.routing_key || "—"}
-              </td>
+              <td style={estilos.celda}>{binding.destination_type || "—"}</td>
+              <td style={estilos.celda}>{binding.routing_key || "—"}</td>
             </tr>
           ))}
         />
@@ -917,32 +964,57 @@ export default function App() {
       <section style={estilos.tarjeta}>
         <p style={estilos.subtitulo}>RABBITMQ · DEMOSTRACIÓN</p>
         <h2>Centro de pruebas de mensajería</h2>
-        <p style={estilos.textoSecundario}>
-          Genera mensajes desde Spring Boot y observa las estadísticas reales del broker.
-          El endpoint de prueba debe existir en el backend para habilitar el envío.
-        </p>
+
         <div style={estilos.acciones}>
           <label style={{ color: "#cbd5e1", fontSize: 13 }}>
             Cantidad de mensajes
-            <select style={{ ...estilos.input, minWidth: 160 }} value={cantidadPrueba}
-              onChange={e => setCantidadPrueba(Number(e.target.value))}>
-              {[1, 10, 50, 100].map(n => <option key={n} value={n}>{n} mensaje{n === 1 ? "" : "s"}</option>)}
+            <select
+              style={{ ...estilos.input, minWidth: 160 }}
+              value={cantidadPrueba}
+              onChange={e => setCantidadPrueba(Number(e.target.value))}
+            >
+              {[1, 10, 50, 100].map(n => (
+                <option key={n} value={n}>
+                  {n} mensaje{n === 1 ? "" : "s"}
+                </option>
+              ))}
             </select>
           </label>
-          <button style={{ ...estilos.botonPrincipal, alignSelf: "end" }}
-            type="button" disabled={enviandoPrueba} onClick={generarMensajesPrueba}>
+          <button
+            style={{ ...estilos.botonPrincipal, alignSelf: "end" }}
+            type="button"
+            disabled={enviandoPrueba}
+            onClick={generarMensajesPrueba}
+          >
             {enviandoPrueba ? "Enviando..." : "Generar mensajes"}
           </button>
-          <button style={{ ...estilos.botonSecundario, alignSelf: "end" }}
-            type="button" onClick={() => cargarRabbit()} disabled={cargandoRabbit}>
+          <button
+            style={{ ...estilos.botonSecundario, alignSelf: "end" }}
+            type="button"
+            onClick={() => cargarRabbit()}
+            disabled={cargandoRabbit}
+          >
             Actualizar métricas
           </button>
         </div>
-        {resultadoPrueba && <p style={{ color: "#86efac" }} role="status">{resultadoPrueba}</p>}
-        {errorPrueba && <p style={estilos.error} role="alert">{errorPrueba}</p>}
+
+        {resultadoPrueba && (
+          <p style={{ color: "#86efac" }} role="status">
+            {resultadoPrueba}
+          </p>
+        )}
+        {errorPrueba && (
+          <p style={estilos.error} role="alert">
+            {errorPrueba}
+          </p>
+        )}
+
         <div style={estilos.resumen}>
           {[
-            ["Publicados (acumulado)", hayMetricasPublicacion ? publicadosAcumulados : "—"],
+            [
+              "Publicados (acumulado)",
+              hayMetricasPublicacion ? publicadosAcumulados : "—",
+            ],
             ["ACK (acumulado)", hayMetricasAck ? ackAcumulados : "—"],
             ["Publicaciones / s", publicacionesPorSegundo.toFixed(2)],
             ["Entregas / s", entregasPorSegundo.toFixed(2)],
@@ -950,33 +1022,65 @@ export default function App() {
             ["Consumidores", consumidores],
           ].map(([titulo, valor]) => (
             <div style={estilos.tarjetaResumen} key={titulo}>
-              {titulo}<strong style={{ fontSize: 23, color: "#e5e7eb" }}>{valor}</strong>
+              {titulo}
+              <strong style={{ fontSize: 23, color: "#e5e7eb" }}>{valor}</strong>
             </div>
           ))}
         </div>
+
         <h3>Actividad reciente (últimas 30 consultas)</h3>
-        <div style={{ display: "flex", alignItems: "end", gap: 3, height: 110, padding: "10px 0", borderBottom: "1px solid #334155" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "end",
+            gap: 3,
+            height: 110,
+            padding: "10px 0",
+            borderBottom: "1px solid #334155",
+          }}
+        >
           {actividadRabbit.map((m, i) => {
-            const maximo = Math.max(1, ...actividadRabbit.flatMap(x => [x.publicados, x.confirmados]));
-            return <div key={i} title={`${m.hora}: ${m.publicados.toFixed(2)} publicados/s; ${m.confirmados.toFixed(2)} ACK/s`}
-              style={{ display: "flex", alignItems: "end", gap: 1, flex: 1, height: "100%" }}>
-              <div style={{ flex: 1, height: `${Math.max(2, 100 * m.publicados / maximo)}%`, background: "#60a5fa", borderRadius: "3px 3px 0 0" }} />
-              <div style={{ flex: 1, height: `${Math.max(2, 100 * m.confirmados / maximo)}%`, background: "#86efac", borderRadius: "3px 3px 0 0" }} />
-            </div>;
+            const maximo = Math.max(
+              1,
+              ...actividadRabbit.flatMap(x => [x.publicados, x.confirmados])
+            );
+            return (
+              <div
+                key={i}
+                title={`${m.hora}: ${m.publicados.toFixed(2)} publicados/s; ${m.confirmados.toFixed(2)} ACK/s`}
+                style={{
+                  display: "flex",
+                  alignItems: "end",
+                  gap: 1,
+                  flex: 1,
+                  height: "100%",
+                }}
+              >
+                <div
+                  style={{
+                    flex: 1,
+                    height: `${Math.max(2, (100 * m.publicados) / maximo)}%`,
+                    background: "#60a5fa",
+                    borderRadius: "3px 3px 0 0",
+                  }}
+                />
+                <div
+                  style={{
+                    flex: 1,
+                    height: `${Math.max(2, (100 * m.confirmados) / maximo)}%`,
+                    background: "#86efac",
+                    borderRadius: "3px 3px 0 0",
+                  }}
+                />
+              </div>
+            );
           })}
         </div>
-        <p style={estilos.textoSecundario}>
-          <span style={{ color: "#60a5fa" }}>■</span> Publicaciones/s · <span style={{ color: "#86efac" }}>■</span> ACK/s.
-          Las tasas pueden volver a cero tras procesar los mensajes. Los contadores acumulados dependen de las estadísticas que entregue Management y pueden reiniciarse.
-        </p>
       </section>
 
       {/* GESTIÓN DE USUARIOS */}
       <section style={estilos.tarjeta}>
-        <p style={estilos.subtitulo}>
-          PRODUCCIÓN DE EVENTOS
-        </p>
-
+        <p style={estilos.subtitulo}>PRODUCCIÓN DE EVENTOS</p>
         <h2>Gestión de usuarios</h2>
 
         <form
@@ -1044,27 +1148,18 @@ export default function App() {
           </button>
         </div>
 
-        {errorUsuarios && (
-          <p style={estilos.error}>{errorUsuarios}</p>
-        )}
+        {errorUsuarios && <p style={estilos.error}>{errorUsuarios}</p>}
 
         {mostrarUsuarios && (
           <>
             <h3>Usuarios en RDS ({usuarios.length})</h3>
-
             <Tabla
               columnas={["ID", "Nombre", "Correo"]}
               filas={usuarios.map((u, i) => (
                 <tr key={u.id ?? i}>
-                  <td style={estilos.celda}>
-                    {u.id ?? "—"}
-                  </td>
-                  <td style={estilos.celda}>
-                    {u.nombre ?? "—"}
-                  </td>
-                  <td style={estilos.celda}>
-                    {u.correo ?? "—"}
-                  </td>
+                  <td style={estilos.celda}>{u.id ?? "—"}</td>
+                  <td style={estilos.celda}>{u.nombre ?? "—"}</td>
+                  <td style={estilos.celda}>{u.correo ?? "—"}</td>
                 </tr>
               ))}
             />
@@ -1076,19 +1171,15 @@ export default function App() {
       <section style={estilos.tarjeta}>
         <div style={estilos.encabezadoSeccion}>
           <div>
-            <p style={estilos.subtitulo}>
-              MENSAJERÍA ASÍNCRONA
-            </p>
-
+            <p style={estilos.subtitulo}>MENSAJERÍA ASÍNCRONA</p>
             <h2>Historial de eventos</h2>
-            <button type="button" style={estilos.botonSecundario}
-              onClick={() => setMostrarHistorial(v => !v)}>
+            <button
+              type="button"
+              style={estilos.botonSecundario}
+              onClick={() => setMostrarHistorial(v => !v)}
+            >
               {mostrarHistorial ? "Ocultar historial" : "Mostrar historial"}
             </button>
-
-            <p style={estilos.textoSecundario}>
-              Eventos almacenados en RDS y procesados mediante RabbitMQ.
-            </p>
           </div>
 
           <button
@@ -1096,91 +1187,63 @@ export default function App() {
             disabled={cargandoEventos}
             onClick={() => cargarEventos()}
           >
-            {cargandoEventos
-              ? "Actualizando..."
-              : "Actualizar"}
+            {cargandoEventos ? "Actualizando..." : "Actualizar"}
           </button>
         </div>
 
         <div style={estilos.resumen}>
           <div style={estilos.tarjetaResumen}>
-            Total de eventos
-            <strong>{eventos.length}</strong>
+            Total de eventos<strong>{eventos.length}</strong>
           </div>
-
           <div style={estilos.tarjetaResumen}>
             Procesados
-            <strong style={{ color: "#86efac" }}>
-              {procesados}
-            </strong>
+            <strong style={{ color: "#86efac" }}>{procesados}</strong>
           </div>
-
           <div style={estilos.tarjetaResumen}>
             Pendientes
-            <strong style={{ color: "#fbbf24" }}>
-              {pendientes}
-            </strong>
+            <strong style={{ color: "#fbbf24" }}>{pendientes}</strong>
           </div>
         </div>
 
-        {errorEventos && (
-          <p style={estilos.error}>{errorEventos}</p>
-        )}
+        {errorEventos && <p style={estilos.error}>{errorEventos}</p>}
 
         {mostrarHistorial && (
-        <Tabla
-          columnas={[
-            "ID",
-            "Tipo",
-            "Entidad",
-            "Operación",
-            "Estado",
-            "Creación",
-            "Procesamiento",
-          ]}
-          filas={eventos.map(evento => (
-            <tr key={evento.id}>
-              <td style={estilos.celda}>
-                {evento.id}
-              </td>
-
-              <td style={estilos.celda}>
-                {evento.tipoEvento || "—"}
-              </td>
-
-              <td style={estilos.celda}>
-                {evento.entidad || "—"}
-              </td>
-
-              <td style={estilos.celda}>
-                {evento.operacion || "—"}
-              </td>
-
-              <td style={estilos.celda}>
-                <span
-                  style={{
-                    ...estilos.estado,
-                    color:
-                      evento.estado === "PROCESADO"
-                        ? "#86efac"
-                        : "#fbbf24",
-                  }}
-                >
-                  {evento.estado || "DESCONOCIDO"}
-                </span>
-              </td>
-
-              <td style={estilos.celda}>
-                {formatearFecha(evento.fechaCreacion)}
-              </td>
-
-              <td style={estilos.celda}>
-                {formatearFecha(evento.fechaProcesamiento)}
-              </td>
-            </tr>
-          ))}
-        />
-
+          <Tabla
+            columnas={[
+              "ID",
+              "Tipo",
+              "Entidad",
+              "Operación",
+              "Estado",
+              "Creación",
+              "Procesamiento",
+            ]}
+            filas={eventos.map(evento => (
+              <tr key={evento.id}>
+                <td style={estilos.celda}>{evento.id}</td>
+                <td style={estilos.celda}>{evento.tipoEvento || "—"}</td>
+                <td style={estilos.celda}>{evento.entidad || "—"}</td>
+                <td style={estilos.celda}>{evento.operacion || "—"}</td>
+                <td style={estilos.celda}>
+                  <span
+                    style={{
+                      ...estilos.estado,
+                      color:
+                        evento.estado === "PROCESADO" ? "#86efac" : "#fbbf24",
+                    }}
+                  >
+                    {evento.estado || "DESCONOCIDO"}
+                  </span>
+                </td>
+                <td style={estilos.celda}>
+                  {formatearFecha(evento.fechaCreacion)}
+                </td>
+                <td style={estilos.celda}>
+                  {formatearFecha(evento.fechaProcesamiento)}
+                </td>
+              </tr>
+            ))}
+          />
         )}
 
         <p style={estilos.textoSecundario}>
@@ -1205,7 +1268,6 @@ const estilos = {
     background: "#0b1120",
     minHeight: "100vh",
   },
-
   login: {
     maxWidth: 600,
     margin: "100px auto",
@@ -1213,7 +1275,6 @@ const estilos = {
     fontFamily: "Segoe UI, Arial, sans-serif",
     textAlign: "center",
   },
-
   encabezado: {
     display: "flex",
     justifyContent: "space-between",
@@ -1222,7 +1283,6 @@ const estilos = {
     flexWrap: "wrap",
     marginBottom: 24,
   },
-
   encabezadoSeccion: {
     display: "flex",
     justifyContent: "space-between",
@@ -1230,13 +1290,11 @@ const estilos = {
     gap: 16,
     flexWrap: "wrap",
   },
-
   titulo: {
     fontSize: 32,
     margin: "5px 0",
     color: "#f8fafc",
   },
-
   subtitulo: {
     color: "#60a5fa",
     fontSize: 12,
@@ -1244,12 +1302,10 @@ const estilos = {
     letterSpacing: 1.5,
     margin: 0,
   },
-
   textoSecundario: {
     color: "#94a3b8",
     fontSize: 13,
   },
-
   tarjeta: {
     background: "#111827",
     border: "1px solid #263449",
@@ -1257,7 +1313,6 @@ const estilos = {
     padding: 24,
     marginBottom: 24,
   },
-
   datosUsuario: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
@@ -1265,7 +1320,6 @@ const estilos = {
     marginBottom: 16,
     overflowWrap: "anywhere",
   },
-
   botonPrincipal: {
     background: "#2563eb",
     color: "white",
@@ -1275,7 +1329,6 @@ const estilos = {
     cursor: "pointer",
     fontWeight: 600,
   },
-
   botonSecundario: {
     background: "#1e293b",
     color: "#e2e8f0",
@@ -1284,7 +1337,15 @@ const estilos = {
     padding: "10px 14px",
     cursor: "pointer",
   },
-
+  botonPeligro: {
+    background: "#7f1d1d",
+    color: "#fecaca",
+    border: "1px solid #991b1b",
+    borderRadius: 6,
+    padding: "6px 10px",
+    cursor: "pointer",
+    fontSize: 12,
+  },
   botonEnlaceSecundario: {
     display: "inline-flex",
     alignItems: "center",
@@ -1297,14 +1358,12 @@ const estilos = {
     fontSize: 13.33,
     cursor: "pointer",
   },
-
   acciones: {
     display: "flex",
     flexWrap: "wrap",
     gap: 12,
     marginTop: 16,
   },
-
   json: {
     background: "#020617",
     color: "#cbd5e1",
@@ -1315,14 +1374,12 @@ const estilos = {
     overflowWrap: "anywhere",
     border: "1px solid #1e293b",
   },
-
   nodos: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
     gap: 12,
     marginTop: 16,
   },
-
   nodo: {
     display: "flex",
     flexDirection: "column",
@@ -1334,7 +1391,6 @@ const estilos = {
     borderRadius: 10,
     fontSize: 13,
   },
-
   formulario: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
@@ -1342,7 +1398,6 @@ const estilos = {
     alignItems: "end",
     marginTop: 16,
   },
-
   input: {
     display: "block",
     boxSizing: "border-box",
@@ -1354,19 +1409,16 @@ const estilos = {
     borderRadius: 8,
     padding: 12,
   },
-
   aviso: {
     color: "#fbbf24",
     fontSize: 13,
   },
-
   resumen: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
     gap: 14,
     margin: "22px 0",
   },
-
   tarjetaResumen: {
     display: "flex",
     flexDirection: "column",
@@ -1378,31 +1430,26 @@ const estilos = {
     color: "#94a3b8",
     fontSize: 13,
   },
-
   error: {
     color: "#fca5a5",
     overflowWrap: "anywhere",
   },
-
   tablaContenedor: {
     overflowX: "auto",
     width: "100%",
     marginTop: 18,
   },
-
   tabla: {
     borderCollapse: "collapse",
     width: "100%",
     textAlign: "left",
     fontSize: 13,
   },
-
   celda: {
     padding: "13px 12px",
     borderBottom: "1px solid #263449",
     whiteSpace: "nowrap",
   },
-
   estado: {
     display: "inline-block",
     padding: "5px 9px",
