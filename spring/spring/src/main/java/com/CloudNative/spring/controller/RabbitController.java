@@ -62,7 +62,7 @@ public class RabbitController {
         }
     }
 
-        @PostMapping("/dinamico")
+    @PostMapping("/dinamico")
     public ResponseEntity<?> crearRecursosDinamicos(@RequestParam String categoria) {
         String cat = categoria.trim().toLowerCase().replaceAll("[^a-z0-9]+", "-");
         String exchangeName = "x.dinamico." + cat;

@@ -4,14 +4,14 @@ import com.CloudNative.spring.kafka.KafkaAdminService;
 import com.CloudNative.spring.kafka.KafkaConsumerService;
 import com.CloudNative.spring.kafka.KafkaProducerService;
 import com.CloudNative.spring.kafka.KafkaTopics;
+import com.CloudNative.spring.kafka.dto.KafkaEventDto;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/kafka")
@@ -20,18 +20,15 @@ public class KafkaController {
     private final KafkaProducerService producer;
     private final KafkaConsumerService consumer;
     private final KafkaTopics topics;
-    private final KafkaTemplate<String, String> kafkaTemplate;
 
     public KafkaController(KafkaAdminService admin,
                            KafkaProducerService producer,
                            KafkaConsumerService consumer,
-                           KafkaTopics topics,
-                           KafkaTemplate<String, String> kafkaTemplate) {
+                           KafkaTopics topics) {
         this.admin = admin;
         this.producer = producer;
         this.consumer = consumer;
         this.topics = topics;
-        this.kafkaTemplate = kafkaTemplate;
     }
 
     @GetMapping("/monitor")
@@ -112,12 +109,15 @@ public class KafkaController {
         }
         try {
             for (int i = 1; i <= cantidad; i++) {
-                String payload = String.format(
-                        "{\"evento\":\"PRUEBA_FRONTEND\",\"indice\":%d,\"timestamp\":\"%s\"}",
-                        i, Instant.now()
+                KafkaEventDto dto = new KafkaEventDto(
+                        UUID.randomUUID().toString(),
+                        "PRUEBA_FRONTEND",
+                        "SISTEMA",
+                        "TEST_" + i,
+                        "Operador:admin-web | Prueba #" + i,
+                        Instant.now()
                 );
-                kafkaTemplate.send(topics.events(), "test-" + i, payload)
-                        .get(5, TimeUnit.SECONDS);
+                producer.publishEvent(dto);
             }
             return ResponseEntity.ok(Map.of(
                     "mensaje", "Se publicaron " + cantidad + " eventos en " + topics.events(),

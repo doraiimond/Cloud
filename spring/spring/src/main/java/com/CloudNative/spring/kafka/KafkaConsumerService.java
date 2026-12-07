@@ -34,16 +34,31 @@ public class KafkaConsumerService {
     }
 
     @KafkaListener(topics = "${app.kafka.events-topic}", groupId = "cloud-events-consumer")
-    public void consumeEvent(String payload) throws Exception {
-        KafkaEventDto event = mapper.readValue(payload, KafkaEventDto.class);
-        event.validate();
-        eventsConsumed.incrementAndGet();
-        log.info("Kafka event consumed eventId={} tipo={} operation={}",
-                event.eventId(), event.tipoEvento(), event.operacion());
+    public void consumeEvent(String payload) {
+        try {
+            KafkaEventDto event = mapper.readValue(payload, KafkaEventDto.class);
+            event.validate();
+            eventsConsumed.incrementAndGet();
+            log.info("Kafka event consumed eventId={} tipo={} operation={}",
+                    event.eventId(), event.tipoEvento(), event.operacion());
 
-        if ("USUARIO_CONSULTADO".equalsIgnoreCase(event.tipoEvento())
-                || "USERS_QUERIED".equalsIgnoreCase(event.tipoEvento())) {
-            evaluarAnomaliaConsultas(event);
+            if ("USUARIO_CONSULTADO".equalsIgnoreCase(event.tipoEvento())
+                    || "USERS_QUERIED".equalsIgnoreCase(event.tipoEvento())) {
+                evaluarAnomaliaConsultas(event);
+            }
+        } catch (Exception e) {
+            log.warn("Mensaje de falla o formato inválido descartado en events: {}", e.getMessage());
+        }
+    }
+
+    @KafkaListener(topics = "${app.kafka.notifications-topic}", groupId = "cloud-notifications-consumer")
+    public void consumeNotification(String payload) {
+        try {
+            mapper.readValue(payload, KafkaNotificationDto.class);
+            notificationsConsumed.incrementAndGet();
+            log.info("Kafka notification consumed: {}", payload);
+        } catch (Exception e) {
+            log.warn("Notificación inválida descartada: {}", e.getMessage());
         }
     }
 
@@ -82,15 +97,6 @@ public class KafkaConsumerService {
             return (fin > 0 ? detalle.substring(9, fin) : detalle.substring(9)).trim();
         }
         return "operador-web";
-    }
-
-    @KafkaListener(topics = "${app.kafka.notifications-topic}", groupId = "cloud-notifications-consumer")
-    public void consumeNotification(String payload) throws Exception {
-        KafkaNotificationDto notification = mapper.readValue(payload, KafkaNotificationDto.class);
-        notification.validate();
-        notificationsConsumed.incrementAndGet();
-        log.info("Kafka notification consumed eventId={} channel={} msg={}",
-                notification.eventId(), notification.canal(), notification.mensaje());
     }
 
     public long eventsConsumed() { return eventsConsumed.get(); }
