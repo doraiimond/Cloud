@@ -9,3 +9,4 @@ export async function obtenerTesters() {
     const respuesta = await fetch(`${API_URL}/testers`);
     return await respuesta.json();
 }
+
